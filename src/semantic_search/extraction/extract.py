@@ -1,56 +1,46 @@
 import csv
 import json
 import os
+from dataclasses import dataclass
+from pathlib import Path
 
 from dotenv import load_dotenv
 
 load_dotenv()
-
-DATASET_PATH = os.getenv("DATASET_PATH")
-
-SCIFACT = f"{DATASET_PATH}/scifact"
+SCIFACT = Path(os.environ["DATASET_PATH"]) / "scifact"
 
 
-def _read_jsonl(path: str) -> list[dict]:
+@dataclass
+class Dataset:
+    corpus: dict[str, str]
+    titles: dict[str, str]
+    queries: dict[str, str]
+    qrels: dict[str, dict[str, int]]
+
+
+def _read_jsonl(path: Path) -> list[dict]:
     with open(path) as f:
         return [json.loads(line) for line in f]
 
 
-def extract(path: str = SCIFACT) -> dict:
-    try:
-        corpus_raw = _read_jsonl(f"{path}/corpus.jsonl")
-        corpus = {d["_id"]: d["title"] + " " + d["text"] for d in corpus_raw}
-        titles = {d["_id"]: d["title"] for d in corpus_raw}
-        queries = {q["_id"]: q["text"] for q in _read_jsonl(f"{path}/queries.jsonl")}
+def extract(path: Path = SCIFACT) -> Dataset:
+    docs = _read_jsonl(path / "corpus.jsonl")
 
-        qrels: dict[str, dict[str, int]] = {}
-        with open(f"{path}/qrels/test.tsv") as f:
-            reader = csv.reader(f, delimiter="\t")
-            next(reader)
-            for qid, did, score in reader:
-                qrels.setdefault(qid, {})[did] = int(score)
+    qrels: dict[str, dict[str, int]] = {}
+    with open(path / "qrels" / "test.tsv") as f:
+        reader = csv.reader(f, delimiter="\t")
+        next(reader)
+        for qid, did, score in reader:
+            qrels.setdefault(qid, {})[did] = int(score)
 
-    except FileNotFoundError as e:
-        return {
-            "status": "error",
-            "data": {"message": f"File not found: {e.filename}"},
-        }
-
-    return {
-        "status": "success",
-        "data": {
-            "corpus": corpus,
-            "titles": titles,
-            "queries": queries,
-            "q-relations": qrels,
-        },
-    }
+    return Dataset(
+        corpus={d["_id"]: f"{d['title']} {d['text']}" for d in docs},
+        titles={d["_id"]: d["title"] for d in docs},
+        queries={q["_id"]: q["text"] for q in _read_jsonl(path / "queries.jsonl")},
+        qrels=qrels,
+    )
 
 
 if __name__ == "__main__":
-    result = extract()
-    if result["status"] == "success":
-        data = result["data"]
-        print({k: len(v) for k, v in data.items()})
-    else:
-        print(result["data"]["message"])
+    data = extract()
+    print({name: len(field) for name, field in vars(data).items()})

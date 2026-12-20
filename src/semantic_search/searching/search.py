@@ -1,7 +1,7 @@
 from sentence_transformers import SentenceTransformer
 from torch import Tensor, topk
 
-from semantic_search.extraction.extract import extract
+from semantic_search.extraction.extract import extract, Dataset
 from semantic_search.transforming.transform import (
     MODEL_NAME,
     encode_corpus,
@@ -15,18 +15,25 @@ def cosine_similarity_batch(queries: Tensor, documents: Tensor, eps: float = 1e-
 
     return (queries @ documents.T) / (norm_queries * norm_documents.T).clamp_min(eps)
 
+def rank(model: SentenceTransformer, raw_data: Dataset, k: int = 10) -> dict[str, list]:
+    corpus_embeddings = encode_corpus(model, raw_data.corpus)
+    ranks = {}
+
+    for qi in raw_data.queries:
+        query_embedding = encode_queries(model, {qi: raw_data.queries[qi]})
+        scores = cosine_similarity_batch(query_embedding.vectors, corpus_embeddings.vectors)
+        top = topk(scores[0], k)
+
+        results = [(corpus_embeddings.ids[i], s) for s, i in zip(top.values.tolist(), top.indices.tolist())]
+        ranks[qi] = results
+
+    return ranks
+
 if __name__ == "__main__":
     raw_data = extract()
 
     model = SentenceTransformer(MODEL_NAME)
 
-    corpus_embeddings = encode_corpus(model, raw_data.corpus)
-    query_embedding = encode_queries(model, {"30": raw_data.queries["30"]})
+    ranks = rank(model, raw_data)
 
-    scores = cosine_similarity_batch(query_embedding.vectors, corpus_embeddings.vectors)
-
-    top = topk(scores[0], 10)
-
-    results = [(corpus_embeddings.ids[i], s) for s, i in zip(top.values.tolist(), top.indices.tolist())]
-
-    print(results)
+    print(ranks)
